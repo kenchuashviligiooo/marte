@@ -1,0 +1,141 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions
+    function isAuth() {
+      return request.auth != null;
+    }
+
+    function isSuperAdmin() {
+      return isAuth() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'superAdmin';
+    }
+
+    function isChairman(buildingId) {
+      return isAuth() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'chairman' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.buildingId == buildingId;
+    }
+
+    function isResident(buildingId) {
+      return isAuth() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.buildingId == buildingId &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isActive == true;
+    }
+
+    function isBuildingMember(buildingId) {
+      return isChairman(buildingId) || isResident(buildingId);
+    }
+
+    // Users
+    match /users/{userId} {
+      allow read: if isAuth() && (request.auth.uid == userId || isSuperAdmin());
+      allow create: if isAuth();
+      allow update: if isAuth() && (request.auth.uid == userId || isSuperAdmin() ||
+        (isChairman(resource.data.buildingId) && resource.data.role == 'resident'));
+      allow delete: if isSuperAdmin();
+    }
+
+    // Buildings
+    match /buildings/{buildingId} {
+      allow read: if isAuth() && (isSuperAdmin() || isBuildingMember(buildingId));
+      allow create: if isSuperAdmin();
+      allow update: if isSuperAdmin() || isChairman(buildingId);
+      allow delete: if isSuperAdmin();
+    }
+
+    // Subscriptions
+    match /subscriptions/{subId} {
+      allow read: if isSuperAdmin();
+      allow write: if isSuperAdmin();
+    }
+
+    // Announcements
+    match /announcements/{announcementId} {
+      allow read: if isAuth() && (
+        isSuperAdmin() ||
+        isBuildingMember(resource.data.buildingId)
+      );
+      allow create: if isAuth() && (
+        isSuperAdmin() ||
+        isChairman(request.resource.data.buildingId)
+      );
+      allow update, delete: if isAuth() && (
+        isSuperAdmin() ||
+        isChairman(resource.data.buildingId)
+      );
+    }
+
+    // Payments
+    match /payments/{paymentId} {
+      allow read: if isAuth() && (
+        isSuperAdmin() ||
+        isChairman(resource.data.buildingId) ||
+        (isResident(resource.data.buildingId) && resource.data.userId == request.auth.uid)
+      );
+      allow create: if isAuth() && (
+        isSuperAdmin() ||
+        isChairman(request.resource.data.buildingId)
+      );
+      allow update: if isAuth() && (
+        isSuperAdmin() ||
+        isChairman(resource.data.buildingId)
+      );
+      allow delete: if isSuperAdmin();
+    }
+
+    // Polls
+    match /polls/{pollId} {
+      allow read: if isAuth() && (
+        isSuperAdmin() ||
+        isBuildingMember(resource.data.buildingId)
+      );
+      allow create: if isAuth() && (
+        isSuperAdmin() ||
+        isChairman(request.resource.data.buildingId)
+      );
+      allow update: if isAuth() && (
+        isSuperAdmin() ||
+        isChairman(resource.data.buildingId) ||
+        isResident(resource.data.buildingId)  // for voting
+      );
+      allow delete: if isAuth() && (
+        isSuperAdmin() ||
+        isChairman(resource.data.buildingId)
+      );
+    }
+
+    // Budget
+    match /budget/{itemId} {
+      allow read: if isAuth() && (
+        isSuperAdmin() ||
+        isBuildingMember(resource.data.buildingId)
+      );
+      allow create: if isAuth() && (
+        isSuperAdmin() ||
+        isChairman(request.resource.data.buildingId)
+      );
+      allow delete: if isAuth() && (
+        isSuperAdmin() ||
+        isChairman(resource.data.buildingId)
+      );
+    }
+
+    // Files metadata
+    match /files/{fileId} {
+      allow read: if isAuth() && (
+        isSuperAdmin() ||
+        isBuildingMember(resource.data.buildingId)
+      );
+      allow create: if isAuth() && (
+        isSuperAdmin() ||
+        isChairman(request.resource.data.buildingId)
+      );
+      allow delete: if isAuth() && (
+        isSuperAdmin() ||
+        isChairman(resource.data.buildingId)
+      );
+    }
+  }
+}
